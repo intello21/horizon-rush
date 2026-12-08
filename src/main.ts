@@ -260,21 +260,33 @@ async function frame(): Promise<void> {
     // A dropped frame is not fatal; the next one redraws everything.
   }
   if (!running) return;
-  timer = setTimeout(() => void frame(), Math.max(0, FRAME_MS - (Date.now() - t0)));
+  timer = setTimeout(() => {
+    timer = undefined;
+    void frame();
+  }, Math.max(0, FRAME_MS - (Date.now() - t0)));
 }
 
 /* ── Input ───────────────────────────────────────────────────────── */
 
+function quit(): void {
+  if (!running) return;
+  running = false;
+  if (timer !== undefined) clearTimeout(timer);
+  timer = undefined;
+  void device.DisplayClear({ application_name: APP }).catch(() => undefined);
+  // Never detach the listener from inside its own callback: the runtime would tear the
+  // handler down while it is still executing, which reboots the bar. Let it return first.
+  setTimeout(unbind, 0);
+}
+
 const unbind = listen("input", (event) => {
+  if (!running) return;
   if (event.key === "back" && event.action === "short") {
     if (phase === "race") {
       phase = "title";
       return;
     }
-    running = false;
-    if (timer) clearTimeout(timer);
-    unbind();
-    void device.DisplayClear({ application_name: APP }).catch(() => undefined);
+    quit();
     return;
   }
   if (event.key === "encoder") {
